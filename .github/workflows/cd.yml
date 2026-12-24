@@ -2,16 +2,38 @@ name: CD – Build & Release
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [ master ]
+    paths-ignore: [ "**.md" ]
   workflow_dispatch:
+
+# Deux pushs rapprochés : seule la version la plus récente est publiée.
+concurrency:
+  group: release
+  cancel-in-progress: true
 
 permissions:
   contents: write
 
 jobs:
+  # Chaque push est une version : majeur.mineur viennent d'APP_VERSION, le dernier
+  # nombre du compteur d'exécutions, qui ne fait que croître.
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.compute.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: compute
+        run: |
+          BASE=$(python3 -c "import re; print(re.search(r'^APP_VERSION = \"(\d+\.\d+)\.', open('core/config.py', encoding='utf-8').read(), re.M)[1])")
+          echo "version=$BASE.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
   build-windows:
     name: Build Windows
+    needs: version
     runs-on: windows-latest
 
     steps:
@@ -31,16 +53,13 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller
 
-      # La mise à jour automatique compare APP_VERSION au tag : un écart ferait
-      # proposer la même mise à jour à chaque lancement.
-      - name: Check version matches tag
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
+      # L'application compare APP_VERSION à la dernière release : sans ce numéro,
+      # elle proposerait la même mise à jour sans fin.
+      - name: Stamp the version
+        shell: bash
         run: |
-          $version = python -c "from core.config import APP_VERSION; print(APP_VERSION)"
-          if ("v$version" -ne "${{ github.ref_name }}") {
-            throw "APP_VERSION ($version) ne correspond pas au tag ${{ github.ref_name }}"
-          }
+          sed -i -E 's/^APP_VERSION = .*/APP_VERSION = "${{ needs.version.outputs.version }}"/' core/config.py
+          grep -F 'APP_VERSION = "${{ needs.version.outputs.version }}"' core/config.py
 
       # Même script qu'en local : les options PyInstaller ne vivent qu'à un endroit.
       # Un dossier plutôt qu'un exécutable unique : démarrage rapide, et c'est le
@@ -62,6 +81,7 @@ jobs:
 
   build-linux:
     name: Build Linux
+    needs: version
     runs-on: ubuntu-latest
 
     steps:
@@ -84,6 +104,14 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller
 
+      # L'application compare APP_VERSION à la dernière release : sans ce numéro,
+      # elle proposerait la même mise à jour sans fin.
+      - name: Stamp the version
+        shell: bash
+        run: |
+          sed -i -E 's/^APP_VERSION = .*/APP_VERSION = "${{ needs.version.outputs.version }}"/' core/config.py
+          grep -F 'APP_VERSION = "${{ needs.version.outputs.version }}"' core/config.py
+
       # Même script que sur Windows : il n'embarque VLC que là où c'est nécessaire.
       - name: Build with PyInstaller
         run: python tools/build.py
@@ -100,7 +128,7 @@ jobs:
   release:
     name: GitHub Release
     runs-on: ubuntu-latest
-    needs: [ build-windows, build-linux ]
+    needs: [ version, build-windows, build-linux ]
 
     steps:
       - uses: actions/checkout@v4
@@ -119,32 +147,17 @@ jobs:
 
       - name: Rename artifacts with version
         run: |
-          TAG=${GITHUB_REF_NAME}
+          TAG=v${{ needs.version.outputs.version }}
           mv release/EpiKodi-windows.zip release/EpiKodi-${TAG}-windows.zip
           mv release/EpiKodi     release/EpiKodi-${TAG}-linux
-
-      - name: Extract changelog for this version
-        id: changelog
-        run: |
-          TAG=${GITHUB_REF_NAME}
-          CHANGELOG=.github/CHANGELOG.md
-          if [ -s "$CHANGELOG" ]; then
-            NOTES=$(awk "/^## \[?${TAG}\]?/{found=1; next} found && /^## /{exit} found{print}" "$CHANGELOG")
-          else
-            NOTES="Release ${TAG}"
-          fi
-          echo "notes<<EOF" >> $GITHUB_OUTPUT
-          echo "$NOTES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: EpiKodi ${{ github.ref_name }}
-          body: ${{ steps.changelog.outputs.notes }}
-          draft: false
-          prerelease: ${{ contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
+          tag_name: v${{ needs.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: EpiKodi v${{ needs.version.outputs.version }}
+          generate_release_notes: true
           files: |
             release/EpiKodi-*-windows.zip
             release/EpiKodi-*-linux

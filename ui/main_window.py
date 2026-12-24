@@ -106,6 +106,10 @@ class MainWindow(QMainWindow):
         sidebar_layout.addWidget(self._btn_resume_player)
         sidebar_layout.addSpacing(8)
 
+        self._updates = UpdatePrompt(self)
+        sidebar_layout.addWidget(self._updates.button)
+        sidebar_layout.addSpacing(8)
+
         sep = QFrame()
         sep.setFrameShape(QFrame.HLine)
         sep.setStyleSheet("color: #2a3450;")
@@ -197,7 +201,6 @@ class MainWindow(QMainWindow):
         self.library_changed_on_disk.connect(self._watch_refresh_timer.start)
         self._start_watching()
 
-        self._updates = UpdatePrompt(self)
         self._updates.check_in_background()
 
         # closeEvent n'est pas garanti : QApplication.quit(), une fin de session ou

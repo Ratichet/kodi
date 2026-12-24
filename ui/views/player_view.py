@@ -4,14 +4,17 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEventLoop, QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QCursor
+from PySide6.QtGui import QCursor, QPainter
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QHBoxLayout,
     QLabel,
     QMenu,
     QPushButton,
     QSlider,
+    QStyle,
+    QStyleOption,
     QVBoxLayout,
     QWidget,
 )
@@ -20,6 +23,86 @@ from core.power import KeepAwake
 from ui.widgets.video_widget import VideoWidget
 
 logger = logging.getLogger(__name__)
+
+
+class ControlBar(QWidget):
+    """Barre de contrôle : ancrée sous la vidéo, ou flottante en plein écran.
+
+    Flottante, c'est une vraie fenêtre : un simple widget superposé passerait sous
+    la surface native de VLC.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._drag_offset = None
+        self._floating_pos = None  # Dernière position choisie, gardée pour la session
+
+    def float_over(self, main_win: QWidget):
+        self._set_floating(True)
+        # Sans focus : les raccourcis clavier restent au lecteur après un clic ici.
+        self.setParent(
+            main_win,
+            Qt.Tool
+            | Qt.FramelessWindowHint
+            | Qt.NoDropShadowWindowHint
+            | Qt.WindowDoesNotAcceptFocus,
+        )
+        screen = main_win.screen().geometry()
+        width = max(min(1000, screen.width() - 80), self.minimumSizeHint().width())
+        self.resize(width, self.height())
+        default = QPoint(
+            screen.center().x() - width // 2, screen.bottom() - self.height() - 40
+        )
+        self.move(self._clamp(self._floating_pos or default, screen))
+
+    def dock(self, parent: QWidget):
+        self._drag_offset = None
+        self._set_floating(False)
+        self.setParent(parent, Qt.Widget)
+        parent.layout().addWidget(self)
+
+    def _set_floating(self, floating: bool):
+        self.setAttribute(Qt.WA_TranslucentBackground, floating)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, floating)
+        self.setProperty("floating", floating)
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def _clamp(self, pos: QPoint, screen) -> QPoint:
+        """Garde la barre entièrement dans l'écran."""
+        return QPoint(
+            max(screen.left(), min(pos.x(), screen.right() + 1 - self.width())),
+            max(screen.top(), min(pos.y(), screen.bottom() + 1 - self.height())),
+        )
+
+    def paintEvent(self, event):
+        # WA_TranslucentBackground coupe le fond de la feuille de style. Sans lui,
+        # Windows laisse passer les clics : la barre serait impossible à saisir.
+        option = QStyleOption()
+        option.initFrom(self)
+        self.style().drawPrimitive(
+            QStyle.PE_Widget, option, QPainter(self), self
+        )
+
+    def mousePressEvent(self, event):
+        if self.isWindow() and event.button() == Qt.LeftButton:
+            self._drag_offset = event.globalPosition().toPoint() - self.pos()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag_offset is None:
+            super().mouseMoveEvent(event)
+            return
+        self._floating_pos = self._clamp(
+            event.globalPosition().toPoint() - self._drag_offset,
+            self.parentWidget().screen().geometry(),
+        )
+        self.move(self._floating_pos)
+
+    def mouseReleaseEvent(self, event):
+        self._drag_offset = None
+        super().mouseReleaseEvent(event)
 
 
 class PlayerView(QWidget):
@@ -52,7 +135,7 @@ class PlayerView(QWidget):
         layout.addWidget(self.video_widget, stretch=1)
 
         # --- Controls ---
-        self._controls = QWidget()
+        self._controls = ControlBar()
         self._controls.setObjectName("player_controls")
         self._controls.setFixedHeight(85)
         controls_layout = QVBoxLayout(self._controls)
@@ -126,6 +209,8 @@ class PlayerView(QWidget):
 
         # Title
         self._title_label = QLabel("")
+        # Un titre long est rogné au lieu d'élargir la barre au-delà de l'écran.
+        self._title_label.setMinimumWidth(1)
         self._title_label.setStyleSheet(
             "color: #eaeaea; font-size: 13px; font-weight: 600;"
         )
@@ -496,6 +581,7 @@ class PlayerView(QWidget):
             main_win.showNormal()
             self._btn_fs.setText("⇱")
 
+            self._controls.dock(self)
             self._controls.setVisible(True)
             if sidebar:
                 sidebar.setVisible(True)
@@ -509,11 +595,18 @@ class PlayerView(QWidget):
             if sidebar:
                 sidebar.setVisible(False)
 
+            self._controls.float_over(main_win)
             self._last_mouse_pos = QCursor.pos()
             self._show_ui()
             self._mouse_check_timer.start()
 
+        # Changer le parent de la barre fait perdre le focus au bouton cliqué.
+        self.setFocus()
+
     def _check_mouse_activity(self):
+        # Flottante, la barre surgirait par-dessus l'application passée devant.
+        if not self.window().isActiveWindow():
+            return
         current_pos = QCursor.pos()
         if (current_pos - self._last_mouse_pos).manhattanLength() > 2:
             self._last_mouse_pos = current_pos
@@ -521,6 +614,10 @@ class PlayerView(QWidget):
 
     def _hide_ui(self):
         if self.window().isFullScreen():
+            # Ne pas retirer la barre pendant un glissement ou sous un menu ouvert.
+            if QApplication.mouseButtons() or QApplication.activePopupWidget():
+                self._inactivity_timer.start()
+                return
             self.setCursor(Qt.BlankCursor)
             self._controls.setVisible(False)
 

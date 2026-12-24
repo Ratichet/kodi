@@ -355,6 +355,11 @@ QWidget#player_controls {{
     background-color: rgba(18, 18, 18, 220);
 }}
 
+QWidget#player_controls[floating="true"] {{
+    border: 1px solid {border};
+    border-radius: 14px;
+}}
+
 /* === Settings === */
 QListWidget {{
     background-color: {bg_input};

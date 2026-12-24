@@ -227,18 +227,19 @@ image extérieure n'entre dans le paquet.
 
 ### Publier une version et mise à jour automatique
 
-1. Monter `APP_VERSION` dans `core/config.py` (ex. `1.2.0`).
-2. Commiter, puis pousser un tag identique préfixé de `v` :
-   `git tag v1.2.0 && git push origin v1.2.0`.
+Chaque push sur `master` publie une version (sauf s'il ne touche que des `.md`) : le
+workflow de release construit l'application et crée la release GitHub. Le numéro est
+`majeur.mineur` d'`APP_VERSION` (`core/config.py`) suivi du compteur d'exécutions, par
+exemple `1.1.7`. Pour passer en 1.2, mettre `APP_VERSION = "1.2.0"` et pousser. Aucun tag
+à créer à la main. Windows reçoit `EpiKodi-v1.1.7-windows.zip` : le dossier `--onedir`
+zippé.
 
-Le workflow de release refuse un tag qui ne correspond pas à `APP_VERSION`. Pour
-Windows, il publie `EpiKodi-v1.2.0-windows.zip` : le dossier `--onedir` zippé.
-
-Au lancement, l'application Windows installée en dossier (`EpiKodi.exe` à côté de
-`_internal/`) interroge la dernière release GitHub. Si elle est plus récente, elle
-propose de l'installer, la télécharge dans `%LOCALAPPDATA%\EpiKodi\update`, puis se
-ferme. Un script PowerShell attend la fin du processus, recopie le nouveau dossier en
-miroir (`robocopy /MIR`) et relance l'application. Le journal de la copie reste dans
+Au lancement puis toutes les 30 minutes, l'application Windows installée en dossier
+(`EpiKodi.exe` à côté de `_internal/`) interroge la dernière release GitHub. Si elle est
+plus récente, un bouton **⬆ Mettre à jour** apparaît dans la barre latérale. Un clic la
+télécharge dans `%LOCALAPPDATA%\EpiKodi\update`, puis l'application se ferme. Un script
+PowerShell attend la fin du processus, recopie le nouveau dossier en miroir
+(`robocopy /MIR`) et relance l'application. Le journal de la copie reste dans
 `update\install.log`. Hors ligne, la vérification est simplement sautée.
 
 Ne se mettent pas à jour seuls : le lancement depuis les sources, l'exécutable unique

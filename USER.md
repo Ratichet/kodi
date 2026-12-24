@@ -131,6 +131,9 @@ and use **🗑 Delete** there. Neither can be undone.
 Control bar: `⏹` closes the player, `⏮ Ép.` / `Ép. ⏭` jump between episodes,
 `⏮ 10s` / `10s ⏭` seek, `CC` picks subtitles and `🔊` picks the audio track.
 
+In fullscreen the bar floats over the video, which keeps the whole screen. Drag it by
+any empty area to move it; it hides after 4 seconds without mouse movement.
+
 On a multilingual file, EpiKodi selects the audio track and the subtitles matching the
 languages set in **⚙ Settings → Playback**, whenever the file offers them — no more
 picking the same tracks at every episode. Without a preference the first audio track of
@@ -169,11 +172,11 @@ the position is saved, so the title still shows up under *Continue watching*.
 
 ## Updates
 
-At startup EpiKodi checks whether a newer version has been published. If so, it asks
-before doing anything: accept, and it downloads the update with a progress bar, closes,
-replaces itself and starts again on the new version. Your library, settings and posters
-are kept. Decline, and you will be asked again at the next launch. Without an internet
-connection the check is silently skipped.
+EpiKodi looks for a newer version at startup, then every 30 minutes. When there is one, an
+**⬆ Mettre à jour** button appears in the sidebar. Click it: EpiKodi downloads the update
+with a progress bar, closes, replaces itself and starts again on the new version. Your
+library, settings and posters are kept. Without an internet connection the check is
+silently skipped.
 
 This works for the Windows folder version (`EpiKodi.exe` next to an `_internal` folder).
 

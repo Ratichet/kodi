@@ -1540,6 +1540,81 @@ class TestLeavingThePlayer(unittest.TestCase):
         self.assertEqual(self.win._stack.currentIndex(), VIEW_HOME)
 
 
+class TestFloatingControlBar(unittest.TestCase):
+    """En plein écran, la barre flotte sur la vidéo sans la rétrécir."""
+
+    @classmethod
+    def setUpClass(cls):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+        from ui.views.player_view import ControlBar
+
+        # Comme dans l'application : la fenêtre contient la vue qui porte la barre.
+        self.window = QWidget()
+        self.host = QWidget(self.window)
+        self.layout = QVBoxLayout(self.host)
+        self.bar = ControlBar()
+        self.bar.setFixedHeight(85)
+        self.layout.addWidget(self.bar)
+
+    def tearDown(self):
+        self.window.deleteLater()
+
+    def _drag_to(self, target):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+
+        grip = QPoint(5, 5)
+        QTest.mousePress(self.bar, Qt.LeftButton, pos=grip)
+        QTest.mouseMove(self.bar, self.bar.mapFromGlobal(target + grip))
+        QTest.mouseRelease(self.bar, Qt.LeftButton, pos=grip)
+
+    def test_floating_leaves_the_layout_and_docking_returns_to_it(self):
+        self.bar.float_over(self.window)
+        self.assertTrue(self.bar.isWindow())
+        self.assertEqual(self.layout.count(), 0)
+
+        self.bar.dock(self.host)
+        self.assertFalse(self.bar.isWindow())
+        self.assertEqual(self.layout.indexOf(self.bar), 0)
+
+    def test_floating_bar_paints_a_background_to_grab(self):
+        from ui.styles import get_dark_theme
+
+        self.bar.setObjectName("player_controls")
+        self.window.setStyleSheet(get_dark_theme())
+        self.bar.float_over(self.window)
+
+        image = self.bar.grab().toImage()
+        center = image.pixelColor(image.width() // 2, image.height() // 2)
+        self.assertGreater(center.alpha(), 200)
+
+    def test_dragged_position_is_kept_and_stays_on_screen(self):
+        from PySide6.QtCore import QPoint
+
+        screen = self.window.screen().geometry()
+        self.bar.float_over(self.window)
+        self.bar.show()
+
+        target = screen.topLeft() + QPoint(3, 30)
+        self._drag_to(target)
+        self.assertEqual(self.bar.pos(), target)
+
+        self.bar.dock(self.host)
+        self.bar.float_over(self.window)
+        self.assertEqual(self.bar.pos(), target)
+
+        self.bar.show()
+        self._drag_to(screen.bottomRight() + QPoint(500, 500))
+        self.assertTrue(screen.contains(self.bar.geometry()))
+
+
 class TestPlayerShutdown(unittest.TestCase):
     """Fermeture pendant une lecture.
 
@@ -2475,6 +2550,78 @@ class TestUpdater(unittest.TestCase):
         self.assertFalse((target / "_internal" / "obsolete.dll").exists())
         self.assertTrue((target / "EpiKodi.exe").is_file())
         self.assertFalse(staging.exists(), "le dossier de transit aurait dû partir")
+
+
+class TestUpdateButton(unittest.TestCase):
+    """Le bouton n'apparaît que pour une nouvelle version, et reste réutilisable."""
+
+    @classmethod
+    def setUpClass(cls):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        from unittest import mock
+
+        from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+        from core.services import updater
+        from ui.update_prompt import UpdatePrompt
+
+        self.mock = mock
+        self.updater = updater
+        self.window = QWidget()
+        self.addCleanup(self.window.deleteLater)
+        self.prompt = UpdatePrompt(self.window)
+        QVBoxLayout(self.window).addWidget(self.prompt.button)
+        self.release = updater.Release("9.9.9", "http://127.0.0.1/x.zip", 0)
+
+    def _wait(self, condition):
+        deadline = time.monotonic() + 5
+        while not condition() and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(0.01)
+        self.assertTrue(condition())
+
+    def test_the_button_appears_only_for_a_new_version(self):
+        with self.mock.patch.object(self.updater, "check", return_value=None):
+            self.prompt._check()
+        self.app.processEvents()
+        self.assertTrue(self.prompt.button.isHidden())
+
+        with self.mock.patch.object(self.updater, "check", return_value=self.release):
+            self.prompt._check()
+        self.app.processEvents()
+        self.assertFalse(self.prompt.button.isHidden())
+
+    def test_a_click_downloads_then_installs(self):
+        self.prompt._offer(self.release)
+        with (
+            self.mock.patch.object(self.updater, "download", return_value="staging"),
+            self.mock.patch.object(self.updater, "install_and_restart") as install,
+        ):
+            self.prompt.button.click()
+            self._wait(lambda: install.called)
+        install.assert_called_once_with("staging")
+
+    def test_cancelling_installs_nothing_and_allows_a_retry(self):
+        def download(release, progress, cancelled):
+            while not cancelled():
+                time.sleep(0.01)
+            raise self.updater.UpdateCancelled()
+
+        self.prompt._offer(self.release)
+        with (
+            self.mock.patch.object(self.updater, "download", side_effect=download),
+            self.mock.patch.object(self.updater, "install_and_restart") as install,
+        ):
+            self.prompt.button.click()
+            self.assertFalse(self.prompt.button.isEnabled())
+            self.prompt._dialog.canceled.emit()  # ce que fait le bouton Annuler
+            self._wait(self.prompt.button.isEnabled)
+        install.assert_not_called()
 
 
 class TestOneFichierLinks(unittest.TestCase):
