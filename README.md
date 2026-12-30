@@ -211,7 +211,9 @@ python tools/build.py --clean      # repart de zéro
 
 Le script produit `dist/EpiKodi.exe` (ou `dist/EpiKodi` en `--onedir`). Sur Windows, il
 embarque VLC — depuis `vlc_libs/` s'il est présent, sinon depuis l'installation système —
-pour que l'exécutable fonctionne sur une machine qui n'a pas VLC. Sur Linux il s'appuie
+pour que l'exécutable fonctionne sur une machine qui n'a pas VLC. Sur macOS il produit
+`dist/EpiKodi.app` et y embarque VLC, à installer d'abord sur la machine de build
+(`brew install --cask vlc`). Sur Linux il s'appuie
 sur le paquet système, comme la CI. **C'est le même script qu'appelle le workflow de
 release**, afin que les options PyInstaller ne vivent qu'à un seul endroit.
 
@@ -232,7 +234,8 @@ workflow de release construit l'application et crée la release GitHub. Le numé
 `majeur.mineur` d'`APP_VERSION` (`core/config.py`) suivi du compteur d'exécutions, par
 exemple `1.1.7`. Pour passer en 1.2, mettre `APP_VERSION = "1.2.0"` et pousser. Aucun tag
 à créer à la main. Windows reçoit `EpiKodi-v1.1.7-windows.zip` : le dossier `--onedir`
-zippé.
+zippé. macOS reçoit `EpiKodi-v1.1.7-macos-arm64.zip` (Apple Silicon seulement). Lancé à la
+main sur une autre branche, le workflow construit tout sans rien publier.
 
 Au lancement puis toutes les 30 minutes, l'application Windows installée en dossier
 (`EpiKodi.exe` à côté de `_internal/`) interroge la dernière release GitHub. Si elle est
@@ -243,7 +246,7 @@ PowerShell attend la fin du processus, recopie le nouveau dossier en miroir
 `update\install.log`. Hors ligne, la vérification est simplement sautée.
 
 Ne se mettent pas à jour seuls : le lancement depuis les sources, l'exécutable unique
-(`--onefile`) et Linux. La vérification lit l'API GitHub sans authentification, ce qui
+(`--onefile`), macOS et Linux. La vérification lit l'API GitHub sans authentification, ce qui
 suppose un dépôt public.
 
 ### Tests

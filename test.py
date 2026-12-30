@@ -1859,6 +1859,35 @@ class TestScreenStaysAwake(unittest.TestCase):
         self.assertFalse(self.keep_awake.is_active())
 
 
+class TestMacVlcBootstrap(unittest.TestCase):
+    def test_app_bundle_uses_its_own_vlc(self):
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from core import vlc_bootstrap
+
+        with tempfile.TemporaryDirectory() as tmp:
+            contents = Path(tmp)
+            vlc_dir = contents / "Resources" / "vlc_libs"
+            (vlc_dir / "lib").mkdir(parents=True)
+            (vlc_dir / "lib" / "libvlc.dylib").touch()
+            with (
+                patch.object(vlc_bootstrap, "_done", False),
+                patch.object(vlc_bootstrap.platform, "system", return_value="Darwin"),
+                patch.object(vlc_bootstrap.ctypes, "CDLL") as load,
+                patch.object(sys, "_MEIPASS", str(contents / "Frameworks"), create=True),
+                patch.dict(os.environ),
+            ):
+                vlc_bootstrap.ensure_vlc_path()
+                load.assert_called_once_with(str(vlc_dir / "lib" / "libvlccore.dylib"))
+                self.assertEqual(
+                    os.environ["PYTHON_VLC_LIB_PATH"], str(vlc_dir / "lib" / "libvlc.dylib")
+                )
+                self.assertEqual(
+                    os.environ["PYTHON_VLC_MODULE_PATH"], str(vlc_dir / "plugins")
+                )
+
+
 class TestKeepAwake(unittest.TestCase):
     """Mécanique de l'inhibition, indépendamment de la plateforme."""
 

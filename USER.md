@@ -11,6 +11,17 @@ pip install -r requirements.txt
 python main.py
 ```
 
+### macOS
+
+For Macs with an Apple chip (M1 or later). VLC is included.
+
+1. Download `EpiKodi-…-macos-arm64.zip` from the
+   [latest release](https://github.com/Ratichet/kodi/releases/latest) and open it.
+2. Move `EpiKodi.app` to **Applications** and open it. macOS blocks it the first time,
+   because the application is not notarized by Apple.
+3. Open **System Settings → Privacy & Security**, click **Open Anyway** next to EpiKodi,
+   and confirm.
+
 For posters and synopses, open **⚙ Settings → TMDB configuration** and paste your API
 key. It is stored in `settings.json` next to the application.
 (To obtain an API key go to https://www.themoviedb.org/settings/api)
@@ -179,6 +190,7 @@ library, settings and posters are kept. Without an internet connection the check
 silently skipped.
 
 This works for the Windows folder version (`EpiKodi.exe` next to an `_internal` folder).
+On macOS and Linux, download the new version from the releases page.
 
 ---
 

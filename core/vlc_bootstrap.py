@@ -6,6 +6,7 @@ copies (main.py, ui/widgets/video_widget.py) et manquait dans ui/views/music_vie
 où l'import de `vlc` ne fonctionnait que grâce à l'ordre des imports.
 """
 
+import ctypes
 import logging
 import os
 import platform
@@ -27,6 +28,16 @@ def ensure_vlc_path() -> None:
     for vlc_dir in _candidate_dirs():
         if not vlc_dir.is_dir():
             continue
+
+        if platform.system() == "Darwin":
+            if not (vlc_dir / "lib" / "libvlc.dylib").is_file():
+                continue
+            # libvlc cherche libvlccore par @rpath : déjà chargée, elle est trouvée.
+            ctypes.CDLL(str(vlc_dir / "lib" / "libvlccore.dylib"))
+            os.environ["PYTHON_VLC_LIB_PATH"] = str(vlc_dir / "lib" / "libvlc.dylib")
+            os.environ["PYTHON_VLC_MODULE_PATH"] = str(vlc_dir / "plugins")
+            logger.debug(f"Using bundled VLC libraries from {vlc_dir}")
+            return
 
         os.environ["PYTHON_VLC_MODULE_PATH"] = str(vlc_dir)
 
@@ -59,6 +70,8 @@ def _candidate_dirs():
     bundle_dir = getattr(sys, "_MEIPASS", None)
     if bundle_dir:
         yield Path(bundle_dir) / "vlc_libs"
+        # Paquet .app : _MEIPASS est Contents/Frameworks, VLC est dans Resources.
+        yield Path(bundle_dir).parent / "Resources" / "vlc_libs"
 
     from core.config import BASE_DIR
 

@@ -8,7 +8,7 @@ on:
 
 # Deux pushs rapprochés : seule la version la plus récente est publiée.
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -125,10 +125,70 @@ jobs:
           name: EpiKodi-linux
           path: dist/EpiKodi
 
+  build-macos:
+    name: Build macOS (Apple Silicon)
+    needs: version
+    runs-on: macos-15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install VLC
+        run: brew install --cask vlc
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      # L'application compare APP_VERSION à la dernière release.
+      - name: Stamp the version
+        run: |
+          sed -i '' -E 's/^APP_VERSION = .*/APP_VERSION = "${{ needs.version.outputs.version }}"/' core/config.py
+          grep -F 'APP_VERSION = "${{ needs.version.outputs.version }}"' core/config.py
+
+      - name: Build with PyInstaller
+        run: python tools/build.py
+
+      # ditto garde les liens symboliques du .app, que zip suivrait.
+      - name: Zip the application
+        run: ditto -c -k --keepParent dist/EpiKodi.app dist/EpiKodi-macos.zip
+
+      # Depuis l'archive et sans VLC sur la machine, comme chez l'utilisateur.
+      - name: Check that the application starts with its own VLC
+        run: |
+          rm -rf /Applications/VLC.app
+          mkdir check
+          ditto -x -k dist/EpiKodi-macos.zip check
+          codesign --verify --deep --strict check/EpiKodi.app
+          check/EpiKodi.app/Contents/MacOS/EpiKodi > check/log.txt 2>&1 &
+          PID=$!
+          sleep 25
+          cat check/log.txt
+          kill -0 $PID
+          lsof -p $PID > check/open.txt
+          grep -F EpiKodi.app/Contents/Resources/vlc_libs/lib/libvlc.dylib check/open.txt
+          grep -m1 -F EpiKodi.app/Contents/Resources/vlc_libs/plugins/ check/open.txt
+          kill $PID
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EpiKodi-macos
+          path: dist/EpiKodi-macos.zip
+
   release:
     name: GitHub Release
+    # Lancé à la main sur une autre branche, le workflow construit sans publier.
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    needs: [ version, build-windows, build-linux ]
+    needs: [ version, build-windows, build-linux, build-macos ]
 
     steps:
       - uses: actions/checkout@v4
@@ -145,10 +205,17 @@ jobs:
           name: EpiKodi-linux
           path: release/
 
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: EpiKodi-macos
+          path: release/
+
       - name: Rename artifacts with version
         run: |
           TAG=v${{ needs.version.outputs.version }}
           mv release/EpiKodi-windows.zip release/EpiKodi-${TAG}-windows.zip
+          mv release/EpiKodi-macos.zip release/EpiKodi-${TAG}-macos-arm64.zip
           mv release/EpiKodi     release/EpiKodi-${TAG}-linux
 
       - name: Create Release
@@ -160,4 +227,5 @@ jobs:
           generate_release_notes: true
           files: |
             release/EpiKodi-*-windows.zip
+            release/EpiKodi-*-macos-arm64.zip
             release/EpiKodi-*-linux

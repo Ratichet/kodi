@@ -6,6 +6,8 @@ PyInstaller vivent en double dans le workflow et finissent par diverger.
     python tools/build.py              # exécutable unique (comme la release)
     python tools/build.py --onedir     # dossier : démarrage bien plus rapide
     python tools/build.py --clean      # repart de zéro
+
+Sur macOS le résultat est toujours dist/EpiKodi.app.
 """
 
 import argparse
@@ -47,6 +49,8 @@ WINDOWS_VLC_DIRS = (
     Path(r"C:\Program Files (x86)\VideoLAN\VLC"),
 )
 
+MACOS_VLC_DIR = Path("/Applications/VLC.app/Contents/MacOS")
+
 
 def _fail(message: str) -> int:
     print(f"\n✗ {message}", file=sys.stderr)
@@ -65,7 +69,8 @@ def _find_vlc() -> Path | None:
     """Dossier VLC à embarquer.
 
     Sur Windows l'exécutable doit tout emporter : la machine d'arrivée n'a pas
-    forcément VLC. Ailleurs on s'appuie sur le paquet système, comme la CI Linux.
+    forcément VLC. Sous Linux on s'appuie sur le paquet système, comme la CI. Le
+    cas de macOS est traité par _embed_macos_vlc().
     """
     if sys.platform != "win32":
         return None
@@ -79,9 +84,23 @@ def _find_vlc() -> Path | None:
     return None
 
 
+def _embed_macos_vlc(app: Path) -> None:
+    """Copie VLC dans le .app, puis le signe à nouveau.
+
+    Pas par --add-data : PyInstaller réécrirait les chemins des bibliothèques de
+    VLC. Dans Resources elles gardent leur signature d'origine, mais tout ajout
+    invalide celle du paquet, et Apple Silicon refuse une signature invalide.
+    """
+    target = app / "Contents" / "Resources" / "vlc_libs"
+    for name in ("lib", "plugins"):
+        shutil.copytree(MACOS_VLC_DIR / name, target / name, symlinks=True)
+    subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
+    print(f"· VLC embarqué depuis {MACOS_VLC_DIR}")
+
+
 def _ensure_icon() -> Path | None:
-    if sys.platform != "win32":
-        return None  # --icon attend un .icns sur macOS, rien sous Linux
+    if sys.platform not in ("win32", "darwin"):
+        return None  # sur macOS, PyInstaller convertit le .ico avec Pillow
     if not ICON.is_file():
         print("· icône absente, génération…")
         sys.path.insert(0, str(ROOT))
@@ -97,6 +116,11 @@ def build(onedir: bool, clean: bool) -> int:
             "PyInstaller n'est pas installé dans cet environnement.\n"
             "  pip install pyinstaller"
         )
+
+    if sys.platform == "darwin":
+        onedir = True  # un .app est un dossier
+        if not (MACOS_VLC_DIR / "lib" / "libvlc.dylib").is_file():
+            return _fail("VLC introuvable.\n  brew install --cask vlc")
 
     if clean:
         for directory in (ROOT / "build", ROOT / "dist"):
@@ -150,6 +174,8 @@ def build(onedir: bool, clean: bool) -> int:
     produced = _produced_path(onedir)
     if produced is None or not produced.exists():
         return _fail("build terminé mais l'exécutable est introuvable")
+    if sys.platform == "darwin":
+        _embed_macos_vlc(produced)
 
     size = _tree_size(produced) / 2**20
     print(f"\n✓ {produced}  ({size:.0f} Mio)")
@@ -164,6 +190,8 @@ def build(onedir: bool, clean: bool) -> int:
 
 def _produced_path(onedir: bool) -> Path | None:
     suffix = ".exe" if sys.platform == "win32" else ""
+    if sys.platform == "darwin":
+        return ROOT / "dist" / f"{NAME}.app"
     if onedir:
         return ROOT / "dist" / NAME
     return ROOT / "dist" / f"{NAME}{suffix}"
